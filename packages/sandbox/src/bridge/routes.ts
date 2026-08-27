@@ -16,7 +16,7 @@ import type {
   TunnelInfo,
   TunnelOptions
 } from '@repo/shared';
-import { Hono, type MiddlewareHandler } from 'hono';
+import { type Context, Hono, type MiddlewareHandler } from 'hono';
 import type { Sandbox } from '../sandbox';
 import { getSandbox as _getSandbox } from '../sandbox';
 import {
@@ -301,6 +301,57 @@ function toSDKMountOptions(
 }
 
 // ---------------------------------------------------------------------------
+// Auth
+// ---------------------------------------------------------------------------
+
+interface AuthOptions {
+  /** Also accept the API key as a `?token=` query parameter. */
+  allowQueryToken?: boolean;
+}
+
+/**
+ * True when the operator has explicitly opted out of authentication by setting
+ * `ALLOW_UNAUTHENTICATED="true"`. Intended for local development only.
+ */
+export function unauthenticatedAccessAllowed(env: BridgeEnv): boolean {
+  return env.ALLOW_UNAUTHENTICATED === 'true';
+}
+
+/**
+ * Return an error response when the request may not proceed, or `null` when it
+ * is authorised. Without a configured `SANDBOX_API_KEY` the bridge fails closed
+ * with a 503 rather than serving privileged routes anonymously.
+ */
+function authFailure(
+  c: Context<BridgeHonoEnv>,
+  options: AuthOptions = {}
+): Response | null {
+  const token = c.env.SANDBOX_API_KEY as string | undefined;
+  if (!token) {
+    if (unauthenticatedAccessAllowed(c.env)) return null;
+    return errorJson(
+      'Bridge authentication is not configured: set the SANDBOX_API_KEY secret',
+      'auth_not_configured',
+      503
+    );
+  }
+
+  const authHeader = c.req.header('Authorization') ?? '';
+  const provided = authHeader.toLowerCase().startsWith('bearer ')
+    ? authHeader.slice(7)
+    : '';
+  // Browsers and spec viewers cannot set custom headers, so some routes also
+  // accept the key as a query parameter.
+  const queryToken = options.allowQueryToken
+    ? (c.req.query('token') ?? '')
+    : '';
+  if (provided !== token && queryToken !== token) {
+    return errorJson('Unauthorized', 'unauthorized', 401);
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
 // Route configuration
 // ---------------------------------------------------------------------------
 
@@ -344,16 +395,8 @@ export function createBridgeApp(config: RouteConfig): Hono<BridgeHonoEnv> {
       return errorJson('Invalid sandbox ID format', 'invalid_request', 400);
     }
 
-    const token = c.env.SANDBOX_API_KEY as string | undefined;
-    if (token) {
-      const authHeader = c.req.header('Authorization') ?? '';
-      const provided = authHeader.toLowerCase().startsWith('bearer ')
-        ? authHeader.slice(7)
-        : '';
-      if (provided !== token) {
-        return errorJson('Unauthorized', 'unauthorized', 401);
-      }
-    }
+    const failure = authFailure(c);
+    if (failure) return failure;
     return next();
   });
 
@@ -364,17 +407,9 @@ export function createBridgeApp(config: RouteConfig): Hono<BridgeHonoEnv> {
   app.post(
     `${apiPrefix}/sandbox`,
     traced('create_sandbox', async (c) => {
-      // Auth — same logic as the /sandbox/* middleware
-      const token = c.env.SANDBOX_API_KEY as string | undefined;
-      if (token) {
-        const authHeader = c.req.header('Authorization') ?? '';
-        const provided = authHeader.toLowerCase().startsWith('bearer ')
-          ? authHeader.slice(7)
-          : '';
-        if (provided !== token) {
-          return errorJson('Unauthorized', 'unauthorized', 401);
-        }
-      }
+      // Auth — the /sandbox/* wildcard does not cover the bare path
+      const failure = authFailure(c);
+      if (failure) return failure;
 
       // Generate a sandbox ID: 16 random bytes → base32 (lowercase a-z, 2-7), 26 chars
       const bytes = new Uint8Array(16);
@@ -1271,16 +1306,8 @@ export function createBridgeApp(config: RouteConfig): Hono<BridgeHonoEnv> {
   // ------------------------------------------------------------------
 
   app.use(`${apiPrefix}/pool/*`, async (c, next) => {
-    const token = c.env.SANDBOX_API_KEY as string | undefined;
-    if (token) {
-      const authHeader = c.req.header('Authorization') ?? '';
-      const provided = authHeader.startsWith('Bearer ')
-        ? authHeader.slice(7)
-        : '';
-      if (provided !== token) {
-        return errorJson('Unauthorized', 'unauthorized', 401);
-      }
-    }
+    const failure = authFailure(c);
+    if (failure) return failure;
     return next();
   });
 
@@ -1338,23 +1365,9 @@ export function createBridgeApp(config: RouteConfig): Hono<BridgeHonoEnv> {
   // OpenAPI routes
   // ------------------------------------------------------------------
 
-  const openapiAuth: MiddlewareHandler<{ Bindings: BridgeEnv }> = async (
-    c,
-    next
-  ) => {
-    const token = c.env.SANDBOX_API_KEY as string | undefined;
-    if (token) {
-      const authHeader = c.req.header('Authorization') ?? '';
-      const provided = authHeader.startsWith('Bearer ')
-        ? authHeader.slice(7)
-        : '';
-      // Also accept the API key as a ?token= query parameter so browsers
-      // and tools can load the spec without custom headers.
-      const queryToken = c.req.query('token') ?? '';
-      if (provided !== token && queryToken !== token) {
-        return errorJson('Unauthorized', 'unauthorized', 401);
-      }
-    }
+  const openapiAuth: MiddlewareHandler<BridgeHonoEnv> = async (c, next) => {
+    const failure = authFailure(c, { allowQueryToken: true });
+    if (failure) return failure;
     return next();
   };
 

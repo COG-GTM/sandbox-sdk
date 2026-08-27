@@ -25,7 +25,7 @@ The worker starts at `http://localhost:8787`.
 
 When running locally, a few routes make it easy to explore the API:
 
-- **`GET /v1/openapi.html`** — self-contained browser UI rendered from the OpenAPI spec. Open this in your browser to explore every endpoint interactively. Auth is skipped when `SANDBOX_API_KEY` is not set in `.dev.vars`.
+- **`GET /v1/openapi.html`** — self-contained browser UI rendered from the OpenAPI spec. Open this in your browser to explore every endpoint interactively. Pass the token as `?token=<SANDBOX_API_KEY>`, or set `ALLOW_UNAUTHENTICATED="true"` in `.dev.vars` to run without a token locally.
 - **`GET /v1/openapi.json`** — machine-readable OpenAPI 3.1 schema. Requires `Authorization: Bearer <token>` when the token is set.
 - **`GET /health`** — unauthenticated liveness probe; returns `{"ok": true}`.
 
@@ -75,11 +75,13 @@ All `/v1/sandbox/*` and `/v1/openapi.*` routes require:
 Authorization: Bearer <SANDBOX_API_KEY>
 ```
 
-If `SANDBOX_API_KEY` is not configured on the worker, auth is skipped — convenient for local dev without a `.dev.vars` file. Set the secret before deploying:
+If `SANDBOX_API_KEY` is not configured, the bridge fails closed: every `/v1/*` route returns `503 auth_not_configured` (only `/health` keeps responding). Set the secret before deploying:
 
 ```sh
 wrangler secret put SANDBOX_API_KEY
 ```
+
+For local development without a token, set `ALLOW_UNAUTHENTICATED="true"` in `.dev.vars`. This disables authentication entirely and must never be set on a deployed worker.
 
 ## Sandbox Interface
 
@@ -498,11 +500,13 @@ The worker applies multiple layers of security to constrain operations within th
 
 ### Authentication
 
-All `/v1/sandbox/*` and `/v1/openapi.*` routes require a Bearer token (`SANDBOX_API_KEY`). When the token is not configured, auth is skipped for local development convenience but a warning is logged. Always set the token before deploying:
+All `/v1/*` routes (sandbox, pool, and OpenAPI) require a Bearer token (`SANDBOX_API_KEY`). When the token is not configured the bridge fails closed and rejects those routes with `503 auth_not_configured`, so a misconfigured deployment never serves `exec`, file I/O, or bucket mounts anonymously. Always set the token before deploying:
 
 ```sh
 wrangler secret put SANDBOX_API_KEY
 ```
+
+Authentication can only be disabled by explicitly setting `ALLOW_UNAUTHENTICATED="true"`, which is intended for local development against `wrangler dev` and must never be set on a deployed worker.
 
 ### Workspace containment
 
