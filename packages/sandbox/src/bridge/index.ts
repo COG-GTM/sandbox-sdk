@@ -20,7 +20,11 @@
 
 import { env as cfEnv } from 'cloudflare:workers';
 import { primePool } from './pool';
-import { createBridgeApp, type RouteConfig } from './routes';
+import {
+  createBridgeApp,
+  type RouteConfig,
+  unauthenticatedAccessAllowed
+} from './routes';
 import type { BridgeConfig, BridgeEnv, WorkerHandlers } from './types';
 
 // Re-export helpers that may be useful for testing / advanced use
@@ -64,11 +68,21 @@ function checkBindings(
   }
 
   if (!env.SANDBOX_API_KEY) {
-    console.warn({
-      message: 'SANDBOX_API_KEY is not set \u2014 auth is disabled',
-      component: 'bridge',
-      hint: 'Set via `wrangler secret put SANDBOX_API_KEY`.'
-    });
+    if (unauthenticatedAccessAllowed(env as unknown as BridgeEnv)) {
+      console.warn({
+        message:
+          'SANDBOX_API_KEY is not set and ALLOW_UNAUTHENTICATED="true" \u2014 auth is disabled',
+        component: 'bridge',
+        hint: 'Never set ALLOW_UNAUTHENTICATED outside local development.'
+      });
+    } else {
+      console.error({
+        message:
+          'SANDBOX_API_KEY is not set \u2014 all API routes will return 503 auth_not_configured',
+        component: 'bridge',
+        hint: 'Set via `wrangler secret put SANDBOX_API_KEY`, or set ALLOW_UNAUTHENTICATED="true" for local development only.'
+      });
+    }
   }
 }
 

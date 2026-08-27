@@ -19,7 +19,7 @@ export const OPENAPI_SCHEMA = {
         type: 'http',
         scheme: 'bearer',
         description:
-          'API token set via `wrangler secret put SANDBOX_API_KEY`. The /openapi.* routes also accept the token as a `?token=` query parameter.'
+          'API token set via `wrangler secret put SANDBOX_API_KEY`. The /openapi.* routes also accept the token as a `?token=` query parameter. When the token is not configured every route returns 503 `auth_not_configured` unless `ALLOW_UNAUTHENTICATED="true"` is set for local development.'
       }
     },
     schemas: {

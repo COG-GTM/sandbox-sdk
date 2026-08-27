@@ -76,6 +76,12 @@ export interface WorkerHandlers {
  */
 export interface BridgeEnv {
   SANDBOX_API_KEY?: string;
+  /**
+   * Set to "true" to serve the API without authentication when
+   * SANDBOX_API_KEY is unset. Local development only — without it the bridge
+   * rejects every privileged route with 503.
+   */
+  ALLOW_UNAUTHENTICATED?: string;
   WARM_POOL_TARGET?: string;
   WARM_POOL_REFRESH_INTERVAL?: string;
   WARM_POOL_MAX_INSTANCES?: string;

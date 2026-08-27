@@ -49,9 +49,56 @@ describe('Auth middleware — /v1/sandbox/*', () => {
     expect(res.status).toBe(401);
   });
 
-  it('allows requests when SANDBOX_API_KEY is not set (auth disabled)', async () => {
+  it('allows requests when ALLOW_UNAUTHENTICATED opts out of auth', async () => {
     const res = await makeRequest(sandboxUrl('test', 'running'), {}, createMockEnv());
     expect(res.status).toBe(200);
+  });
+
+  it('fails closed with 503 when no key is configured', async () => {
+    const res = await makeRequest(
+      sandboxUrl('test', 'running'),
+      {},
+      createMockEnv({ ALLOW_UNAUTHENTICATED: '' })
+    );
+    expect(res.status).toBe(503);
+    const body = (await res.json()) as { code: string };
+    expect(body.code).toBe('auth_not_configured');
+    expect(mockSandbox.exec).not.toHaveBeenCalled();
+  });
+
+  it.each(['exec', 'read', 'write', 'persist', 'hydrate', 'mount', 'unmount'])(
+    'fails closed with 503 for %s when no key is configured',
+    async (action) => {
+      const res = await makeRequest(
+        sandboxUrl('test', action),
+        { method: 'POST', body: JSON.stringify({ argv: ['id'] }) },
+        createMockEnv({ ALLOW_UNAUTHENTICATED: '' })
+      );
+      expect(res.status).toBe(503);
+    }
+  );
+
+  it('fails closed for sandbox creation when no key is configured', async () => {
+    const res = await makeRequest(
+      `${BASE}/v1/sandbox`,
+      { method: 'POST' },
+      createMockEnv({ ALLOW_UNAUTHENTICATED: '' })
+    );
+    expect(res.status).toBe(503);
+  });
+
+  it('fails closed for pool routes when no key is configured', async () => {
+    const res = await makeRequest(`${BASE}/v1/pool/stats`, {}, createMockEnv({ ALLOW_UNAUTHENTICATED: '' }));
+    expect(res.status).toBe(503);
+  });
+
+  it('keeps the truthy-key rejection unchanged when ALLOW_UNAUTHENTICATED is set', async () => {
+    const res = await makeRequest(
+      sandboxUrl('test', 'running'),
+      {},
+      createMockEnv({ SANDBOX_API_KEY: 'secret', ALLOW_UNAUTHENTICATED: 'true' })
+    );
+    expect(res.status).toBe(401);
   });
 });
 
@@ -126,7 +173,16 @@ describe('Auth middleware — /v1/openapi.*', () => {
     expect([200, 401]).toContain(res.status);
   });
 
-  it('returns 200 for /openapi.json when SANDBOX_API_KEY is not set', async () => {
+  it('returns 503 for /openapi.json when no key is configured', async () => {
+    const res = await app.request(
+      openapiUrl,
+      {},
+      createMockEnv({ ALLOW_UNAUTHENTICATED: '' }) as Record<string, unknown>
+    );
+    expect(res.status).toBe(503);
+  });
+
+  it('returns 200 for /openapi.json when ALLOW_UNAUTHENTICATED opts out of auth', async () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const res = await app.request(openapiUrl, {}, createMockEnv() as Record<string, unknown>);
     expect(res.status).toBe(200);

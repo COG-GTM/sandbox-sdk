@@ -1,2 +1,7 @@
 # Bearer token for API authentication. Generate with: openssl rand -hex 32
 SANDBOX_API_KEY=""
+
+# Local development only: serve the API without authentication when
+# SANDBOX_API_KEY is empty. Without this the bridge rejects every /v1 route
+# with 503 auth_not_configured. Never set this on a deployed worker.
+# ALLOW_UNAUTHENTICATED="true"

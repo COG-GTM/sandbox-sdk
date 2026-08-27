@@ -116,7 +116,9 @@ export function parseSSE(text: string): Array<{ event: string; data: string }> {
  * The warm-pool middleware is satisfied by a stub that passes the sandbox ID
  * straight through as the container UUID — transparent to existing tests.
  */
-export function createMockEnv(overrides?: Partial<{ SANDBOX_API_KEY: string }>) {
+export function createMockEnv(
+  overrides?: Partial<{ SANDBOX_API_KEY: string; ALLOW_UNAUTHENTICATED: string }>
+) {
   const poolStub = {
     configure: vi.fn(async () => {}),
     getContainer: vi.fn(async (id: string) => id),
@@ -134,6 +136,9 @@ export function createMockEnv(overrides?: Partial<{ SANDBOX_API_KEY: string }>) 
 
   return {
     SANDBOX_API_KEY: overrides?.SANDBOX_API_KEY ?? '',
+    // Without a key the bridge fails closed, so unit tests that do not care
+    // about auth opt out explicitly the same way local dev does.
+    ALLOW_UNAUTHENTICATED: overrides?.ALLOW_UNAUTHENTICATED ?? 'true',
     Sandbox: {},
     WarmPool: {
       idFromName: vi.fn(() => ({ name: 'global-pool' })),
